@@ -40,4 +40,4 @@ settings = Settings()
 #   htdemucs / htdemucs_ft  -> Demucs (torch)
 #   roformer                -> BS-RoFormer (audio-separator / ONNX)
 #   ensemble                -> RoFormer + htdemucs_ft (Max Spec)
-SEPARATION_MODELS = ["htdemucs", "htdemucs_ft", "roformer", "ensemble"]
+SEPARATION_MODELS = ["htdemucs", "htdemucs_ft", "roformer", "ensemble", "deformer"]

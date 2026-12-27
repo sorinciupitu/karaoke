@@ -19,6 +19,8 @@ services:
       CUDA_MIN_FREE_GB: ${CUDA_MIN_FREE_GB:-4.0}
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-auto}
       DEMUCS_MODEL: ${DEMUCS_MODEL:-htdemucs}
+      DEFORMER_INFER_CACHE_DIR: /models/deformer
+      HF_TOKEN: ${HF_TOKEN:-}
       LYRICS_PROVIDERS: ${LYRICS_PROVIDERS:-lyricsplus,lrclib}
       LYRICSPLUS_URLS: ${LYRICSPLUS_URLS:-https://lyricsplus.prjktla.my.id,https://lyricsplus.binimum.org}
       LYRICSPLUS_SOURCES: ${LYRICSPLUS_SOURCES:-apple,qq}

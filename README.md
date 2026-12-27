@@ -84,6 +84,7 @@ Fiecare cont are **biblioteca și playlisturile lui proprii**, complet izolate.
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Adresa Ollama |
 | `OLLAMA_MODEL` | `qwen2.5:7b` | Modelul Ollama folosit la corectare |
 | `TORCH` | `cpu` | Varianta PyTorch: `cpu` / `cuda` (setată automat de install.sh) |
+| `HF_TOKEN` | (gol) | Token Hugging Face pentru descărcarea weights DeFormer (gated, CC BY-NC 4.0) |
 
 ### De unde vin versurile
 
@@ -133,6 +134,7 @@ Dacă o piesă deja procesată sună prost, deschide pagina piesei și foloseșt
 - **Demucs FT (fine-tuned)** — `htdemucs_ft`, bun la aranjamente acustice complexe.
 - **RoFormer (BS-RoFormer)** — `roformer`, instrumental natural, calitate ridicată (necesită descărcarea modelului la prima folosire; recomandat pe GPU).
 - **Ensemble** — `ensemble`, combină RoFormer + Demucs FT (algoritm Max Spec) pentru calitate maximă (procesare dublă, mai lent).
+- **DeFormer** — `deformer`, model Meta (ICLR 2027) care separă în 12 stemuri (instrumental = suma celorlalte 11); necesită GPU NVIDIA și acces la weights gated pe Hugging Face (CC BY-NC 4.0).
 
 ## Expunere publică (port forwarding)
 

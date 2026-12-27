@@ -14,6 +14,7 @@ class SeparateResult:
 _DEMUCS_MODELS = {"htdemucs", "htdemucs_ft"}
 _ROFORMER_MODELS = {"roformer"}
 _ENSEMBLE_MODELS = {"ensemble"}
+_DEFORMER_MODELS = {"deformer", "deformer_s", "deformer_m"}
 
 _ROFORMER_FILENAME = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 
@@ -27,7 +28,7 @@ def separate(
     # RoFormer (and Ensemble, which includes it) is a GPU model: on CPU — and
     # especially on ARM64 — it hangs or takes an impractical amount of time.
     # Fail fast with a clear message instead of blocking the worker for hours.
-    if model in (_ROFORMER_MODELS | _ENSEMBLE_MODELS):
+    if model in (_ROFORMER_MODELS | _ENSEMBLE_MODELS | _DEFORMER_MODELS):
         state = cuda_state()
         if state == "none":
             raise RuntimeError(
@@ -59,6 +60,10 @@ def separate(
 
     if model in _ENSEMBLE_MODELS:
         return _run_ensemble(original_path, out_dir, models_dir, base)
+
+    if model in _DEFORMER_MODELS:
+        inst, voc = _run_deformer(original_path, out_dir, models_dir, model)
+        return SeparateResult(instrumental_path=inst, vocals_path=voc)
 
     raise ValueError(f"model de separare necunoscut: {model}")
 
@@ -162,6 +167,79 @@ def _run_ensemble(original_path: str, out_dir: str, models_dir: str, base: str) 
         if os.path.exists(tmp):
             os.remove(tmp)
     return SeparateResult(instrumental_path=final_inst, vocals_path=final_voc)
+
+
+def _deformer_size(model_name: str) -> str:
+    name = (model_name or "").lower()
+    if name.endswith("_s") or "small" in name:
+        return "s"
+    if name.endswith("_m") or "medium" in name:
+        return "m"
+    return "m"
+
+
+def _run_deformer(
+    original_path: str, out_dir: str, models_dir: str, model_name: str = "deformer"
+) -> tuple[str, str]:
+    """Separate with Meta's DeFormer (12 stems) via deformer-infer.
+
+    DeFormer emits 12 instrument stems; the karaoke app only needs the vocals
+    and the instrumental, so all non-vocal stems are summed into the instrumental.
+    The package is optional and downloads its gated weights from Hugging Face on
+    first use (accept the access form + `hf auth login` or set HF_TOKEN).
+    """
+    try:
+        from deformer_infer import DeFormerSession
+    except ImportError as e:
+        raise RuntimeError(
+            "DeFormer nu este instalat: pip install \"deformer-infer @ "
+            "git+https://github.com/openmirlab/deformer-infer.git\""
+        ) from e
+
+    import os
+
+    import torch
+    import torchaudio
+
+    size = _deformer_size(model_name)
+    device = pick_device()
+    token = os.environ.get("HF_TOKEN")
+    cache_dir = os.path.join(models_dir, "deformer")
+
+    base = os.path.splitext(os.path.basename(original_path))[0]
+    tmp_inst = os.path.join(out_dir, f"{base}_deformer_inst.wav")
+    tmp_voc = os.path.join(out_dir, f"{base}_deformer_voc.wav")
+
+    with DeFormerSession(size, device=device, cache_dir=cache_dir, token=token) as session:
+        result = session.infer(original_path)
+
+    stems = result.stems
+    if "vocals" not in stems:
+        raise RuntimeError("DeFormer nu a produs stem-ul 'vocals'")
+    vocals = stems["vocals"]
+    instrumental = torch.zeros_like(vocals)
+    for name, tensor in stems.items():
+        if name != "vocals":
+            instrumental = instrumental + tensor
+
+    torchaudio.save(tmp_inst, instrumental.detach().cpu(), result.sample_rate)
+    torchaudio.save(tmp_voc, vocals.detach().cpu(), result.sample_rate)
+
+    inst = _reencode_wav(tmp_inst)
+    voc = _reencode_wav(tmp_voc)
+
+    final_inst = os.path.join(out_dir, f"{base}_instrumental.wav")
+    final_voc = os.path.join(out_dir, f"{base}_vocals.wav")
+    _move(inst, final_inst)
+    _move(voc, final_voc)
+
+    for tmp in (tmp_inst, tmp_voc, tmp_inst + ".pcm.wav", tmp_voc + ".pcm.wav"):
+        if os.path.exists(tmp) and tmp not in (final_inst, final_voc):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return final_inst, final_voc
 
 
 def _pick_stem(output_files, keyword: str) -> str | None:

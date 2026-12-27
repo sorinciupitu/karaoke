@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ffmpeg build-essential pkg-config libopus-dev curl ca-certificates \
+        ffmpeg build-essential pkg-config libopus-dev curl ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 
 # Deno JS runtime — needed by yt-dlp's EJS solver for YouTube's "n challenge".
@@ -50,6 +50,13 @@ RUN if [ "$TORCH" = "cuda" ]; then \
       pip install --no-cache-dir --force-reinstall --no-deps torch==2.4.1 torchaudio==2.4.1 \
         --index-url https://download.pytorch.org/whl/cpu; \
     fi
+
+# DeFormer (Meta, 12 stems) via the memory-efficient openmirlab wrapper.
+# Installed WITHOUT its deps so torch stays pinned at 2.4.1. Weights are gated
+# on Hugging Face and download on first use (accept the access form + HF_TOKEN).
+RUN pip install --no-cache-dir --no-deps \
+        "deformer-infer @ git+https://github.com/openmirlab/deformer-infer.git" \
+    && pip install --no-cache-dir "huggingface_hub>=0.23"
 
 # Heavy dependencies in their own cacheable layer, BEFORE the app code.
 #

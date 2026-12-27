@@ -8,6 +8,7 @@ describe("DEMUCS_MODELS", () => {
       "htdemucs_ft",
       "roformer",
       "ensemble",
+      "deformer",
     ]);
   });
 

@@ -3,6 +3,7 @@ export const DEMUCS_MODELS = [
   { value: "htdemucs_ft", label: "Demucs FT (fine-tuned)" },
   { value: "roformer", label: "RoFormer (BS-RoFormer)" },
   { value: "ensemble", label: "Ensemble (RoFormer + Demucs FT)" },
+  { value: "deformer", label: "DeFormer (Meta, 12 stems)" },
 ] as const;
 
 export type DemucsModel = (typeof DEMUCS_MODELS)[number]["value"];
