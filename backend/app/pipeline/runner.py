@@ -1,3 +1,4 @@
+import os
 import traceback
 
 from ..config import settings
@@ -9,12 +10,90 @@ from .key_detect import detect_bpm, detect_key
 from .lyrics import dedupe_lines, drop_junk_lines, group_words
 from .ollama import correct_lines
 from .separate import separate
+from .silence import (
+    clear_pitched_cache,
+    detect_silence_edges,
+    shift_timestamps,
+    trim_file,
+)
 from .sources import fetch_synced_lyrics
 from .transcribe import transcribe
 
 
 def _lines_to_json(lines) -> list[dict]:
     return [{"text": l.text, "start": l.start, "end": l.end} for l in lines]
+
+
+_TRIM_EXTS = (".wav", ".m4a", ".mp4", ".aac", ".mp3", ".ogg", ".opus", ".webm")
+
+
+
+def _audio_files(track: Track) -> list[str]:
+    paths: list[str] = []
+    for p in (
+        track.original_path,
+        track.instrumental_path,
+        track.vocals_path,
+        track.source_path,
+    ):
+        if (
+            p
+            and p not in paths
+            and p.lower().endswith(_TRIM_EXTS)
+            and os.path.exists(p)
+        ):
+            paths.append(p)
+    return paths
+
+
+def normalize_silence(track: Track, db) -> None:
+    """Cut long leading/trailing silence from a track's audio files.
+
+    One set of bounds is applied to every file (original, instrumental,
+    vocals and the WAV source), so the stems stay aligned. Lyric timestamps
+    and the stored duration move by the same amount. Safe to run again: an
+    already-trimmed file has no silence left at its edges.
+    """
+    try:
+        paths = _audio_files(track)
+        if not paths:
+            track.lead_trim = track.lead_trim or 0.0
+            db.commit()
+            return
+        detect_on = track.source_path if track.source_path in paths else paths[0]
+        lead, tail = detect_silence_edges(detect_on)
+        if lead <= 0 and tail <= 0:
+            track.lead_trim = track.lead_trim or 0.0
+            db.commit()
+            return
+        for path in paths:
+            trim_file(path, lead, tail)
+            clear_pitched_cache(path)
+        if lead > 0 and track.lyrics:
+            track.lyrics = shift_timestamps(track.lyrics, -lead)
+        if track.duration:
+            track.duration = max(0.0, round(track.duration - lead - tail, 3))
+        track.lead_trim = round((track.lead_trim or 0.0) + lead, 3)
+        db.commit()
+    except Exception:
+        traceback.print_exc()
+        try:
+            track.lead_trim = track.lead_trim or 0.0
+            db.commit()
+        except Exception:
+            pass
+
+
+def normalize_track_silence(track_id: int, session_factory=None) -> None:
+    factory = session_factory or SessionLocal
+    db = factory()
+    try:
+        track = db.get(Track, track_id)
+        if track is None:
+            return
+        normalize_silence(track, db)
+    finally:
+        db.close()
 
 
 def _separation_model(track: Track, db) -> str:
@@ -85,11 +164,18 @@ def _apply_lyrics(track: Track, db, mode: str) -> None:
                     track.lyrics = _lines_to_json(new_lines)
                 track.lyrics_source = track.lyrics_source or "whisper"
         else:  # "auto": real lyrics first, AI transcription as fallback
+            # Provider timings start at the untrimmed original, so compare
+            # with the full length and shift the lines back after cutting
+            # the silence from the start.
+            lead = track.lead_trim or 0.0
             hit = fetch_synced_lyrics(
-                track.title, track.artist, track.duration or 0.0
+                track.title, track.artist, (track.duration or 0.0) + lead
             )
             if hit is not None:
-                track.lyrics = _lines_to_json(hit.lines)
+                lines = _lines_to_json(hit.lines)
+                if lead > 0:
+                    lines = shift_timestamps(lines, -lead)
+                track.lyrics = lines
                 track.lyrics_source = hit.source
             elif track.vocals_path:
                 words = _transcribe_with_progress(track, db)
@@ -135,6 +221,10 @@ def run_lyrics(track_id: int, mode: str | None = None, session_factory=None) -> 
         if track is None:
             return
         mode = mode or track.lyrics_mode or "auto"
+        # Older tracks may still need their silence normalization; do it
+        # before timing lyrics so the timestamps match the trimmed audio.
+        if track.lead_trim is None and track.status == "ready":
+            normalize_silence(track, db)
         track.lyrics_status = "syncing"
         track.lyrics_mode = None
         db.commit()
@@ -206,6 +296,10 @@ def run_track(track_id: int, session_factory=None) -> None:
             track.demucs_model = model
             track.progress = 60
             db.commit()
+
+        # 2.4 cut long leading/trailing silence so every song starts and ends
+        #     with music (the same crossfade setting then feels the same).
+        normalize_silence(track, db)
 
         # 2.5 detect the musical key and tempo from the instrumental
         if track.musical_key is None and track.instrumental_path:

@@ -146,7 +146,7 @@ export default function TrackDetail() {
   const trackId = Number(id);
   const [track, setTrack] = useState<Track | null>(null);
   const [editing, setEditing] = useState(false);
-  const { playTrack, current, pitch } = usePlayer();
+  const { playTrack, current, pitchFor } = usePlayer();
 
   const refresh = useCallback(async () => {
     try {
@@ -230,7 +230,7 @@ export default function TrackDetail() {
           ) : null}
           {track.musical_key && (
             <span className="rounded-full bg-spotlight/15 px-3 py-1 text-xs font-bold text-spotlight">
-              {transposeKey(track.musical_key, pitch)}
+              {transposeKey(track.musical_key, pitchFor(track.id))}
             </span>
           )}
         </div>

@@ -52,6 +52,8 @@ class Track(Base):
     error_count: Mapped[int] = mapped_column(Integer, default=0)
     musical_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
     bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Seconds cut from the start when normalizing silence (None = not done yet).
+    lead_trim: Mapped[float | None] = mapped_column(Float, nullable=True)
     recording_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     language: Mapped[str] = mapped_column(String(16), default="ro")
     source: Mapped[str] = mapped_column(String(16), default="youtube")

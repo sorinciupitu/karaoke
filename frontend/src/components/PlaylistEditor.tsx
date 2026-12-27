@@ -24,7 +24,7 @@ export default function PlaylistEditor({
   onUpdated,
   onPlay,
 }: Props) {
-  const { pitch } = usePlayer();
+  const { pitchFor } = usePlayer();
   const [tracks, setTracks] = useState<Track[]>(playlist.tracks);
   const [query, setQuery] = useState("");
   const [locked, setLocked] = useState(
@@ -135,7 +135,7 @@ export default function PlaylistEditor({
                     ) : null}
                     {t.musical_key && (
                       <span className="rounded-full bg-spotlight/15 px-2 py-0.5 text-[10px] font-bold text-spotlight">
-                        {transposeKey(t.musical_key, pitch)}
+                        {transposeKey(t.musical_key, pitchFor(t.id))}
                       </span>
                     )}
                   </div>

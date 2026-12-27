@@ -2,7 +2,12 @@ import time
 
 from ..db import SessionLocal
 from ..models import Track
-from ..pipeline.runner import fill_track_metadata, run_lyrics, run_track
+from ..pipeline.runner import (
+    fill_track_metadata,
+    normalize_track_silence,
+    run_lyrics,
+    run_track,
+)
 
 
 def next_processing_track(session_factory=None) -> Track | None:
@@ -57,6 +62,37 @@ def next_metadata_track(session_factory=None) -> Track | None:
         db.close()
 
 
+def next_trim_track(session_factory=None) -> Track | None:
+    """A ready track whose silence was never normalized (older tracks)."""
+    factory = session_factory or SessionLocal
+    db = factory()
+    try:
+        return (
+            db.query(Track)
+            .filter(
+                Track.status == "ready",
+                Track.lead_trim.is_(None),
+                Track.instrumental_path.isnot(None),
+            )
+            .order_by(Track.id)
+            .first()
+        )
+    finally:
+        db.close()
+
+
+def _loop_trim(poll_interval: float) -> None:
+    while True:
+        try:
+            track = next_trim_track()
+            if track is not None:
+                normalize_track_silence(track.id)
+                continue
+            time.sleep(poll_interval * 6)
+        except Exception:
+            time.sleep(poll_interval)
+
+
 def _loop_metadata(poll_interval: float) -> None:
     while True:
         try:
@@ -103,6 +139,9 @@ def start_worker(poll_interval: float = 5.0) -> None:
     ).start()
     threading.Thread(
         target=_loop_metadata, args=(poll_interval,), daemon=True
+    ).start()
+    threading.Thread(
+        target=_loop_trim, args=(poll_interval,), daemon=True
     ).start()
     _loop_processing(poll_interval)
 

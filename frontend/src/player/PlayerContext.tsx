@@ -23,7 +23,10 @@ interface PlayerContextValue {
   instrumental: boolean;
   crossfadeEnabled: boolean;
   crossfadeSeconds: number;
+  /** Pitch (semitones) of the song that is playing now. */
   pitch: number;
+  /** Saved pitch for any song (0 when it was never transposed). */
+  pitchFor: (trackId: number) => number;
   playTrack: (t: Track) => void;
   playQueue: (tracks: Track[], startIndex: number) => void;
   next: () => void;
@@ -52,9 +55,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [instrumental, setInstrumental] = useState(true);
   const [crossfadeEnabled, setCrossfadeEnabledState] = useState(true);
   const [crossfadeSeconds, setCrossfadeSecondsState] = useState(5);
-  const [pitch, setPitch] = useState(0);
+  // Pitch belongs to one song, not to the player: each song keeps its own
+  // transposition and the next song starts at 0 unless it has one of its own.
+  const [pitches, setPitches] = useState<Record<number, number>>({});
 
   const current = index >= 0 && index < queue.length ? queue[index] : null;
+  const pitch = current ? pitches[current.id] ?? 0 : 0;
+  const pitchFor = useCallback((trackId: number) => pitches[trackId] ?? 0, [pitches]);
 
   // screen wake lock while playing (so the display doesn't sleep mid-song)
   useEffect(() => {
@@ -104,8 +111,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         setCrossfadeEnabledState(s.crossfade_enabled);
         setCrossfadeSecondsState(s.crossfade_seconds);
-        // Tonalitatea aleasă se memorează între sesiuni, până e schimbată din nou.
-        setPitch(s.pitch ?? 0);
       })
       .catch(() => {});
   }, []);
@@ -148,9 +153,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setIndex(0);
       setDuration(t.duration ?? 0);
       setPlaying(true);
-      void engine.play(srcFor(t, instrumental, pitch));
+      void engine.play(srcFor(t, instrumental, pitches[t.id] ?? 0));
     },
-    [instrumental, pitch],
+    [instrumental, pitches],
   );
 
   const playQueue = useCallback(
@@ -161,10 +166,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (t) {
         setDuration(t.duration ?? 0);
         setPlaying(true);
-        void engine.play(srcFor(t, instrumental, pitch));
+        void engine.play(srcFor(t, instrumental, pitches[t.id] ?? 0));
       }
     },
-    [instrumental, pitch],
+    [instrumental, pitches],
   );
 
   const next = useCallback(() => {
@@ -175,15 +180,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     const t = queue[ni];
+    const nextPitch = pitches[t.id] ?? 0;
     setDuration(t.duration ?? 0);
     setIndex(ni);
     setPlaying(true);
     if (crossfadeEnabled) {
-      void engine.crossfadeTo(srcFor(t, instrumental, pitch), crossfadeSeconds);
+      void engine.crossfadeTo(
+        srcFor(t, instrumental, nextPitch),
+        crossfadeSeconds,
+      );
     } else {
-      void engine.play(srcFor(t, instrumental, pitch));
+      void engine.play(srcFor(t, instrumental, nextPitch));
     }
-  }, [index, queue, crossfadeEnabled, crossfadeSeconds, instrumental, pitch]);
+  }, [index, queue, crossfadeEnabled, crossfadeSeconds, instrumental, pitches]);
 
   const prev = useCallback(() => {
     if (index <= 0) {
@@ -196,8 +205,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setIndex(ni);
     setDuration(t.duration ?? 0);
     setPlaying(true);
-    void engine.play(srcFor(t, instrumental, pitch));
-  }, [index, queue, instrumental, pitch]);
+    void engine.play(srcFor(t, instrumental, pitches[t.id] ?? 0));
+  }, [index, queue, instrumental, pitches]);
 
   const togglePlay = useCallback(() => {
     if (!current) return;
@@ -237,14 +246,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const changePitch = useCallback(
     (n: number) => {
-      setPitch(n);
-      void patchSettings({ pitch: n }).catch(() => {});
-      if (current) {
-        const time = engine.currentTime;
-        void engine.play(srcFor(current, instrumental, n)).then(() =>
-          engine.seek(time),
-        );
-      }
+      if (!current) return;
+      setPitches((prev) => ({ ...prev, [current.id]: n }));
+      const time = engine.currentTime;
+      void engine.play(srcFor(current, instrumental, n)).then(() =>
+        engine.seek(time),
+      );
     },
     [current, instrumental],
   );
@@ -281,6 +288,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         crossfadeEnabled,
         crossfadeSeconds,
         pitch,
+        pitchFor,
         playTrack,
         playQueue,
         next,

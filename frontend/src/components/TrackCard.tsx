@@ -24,9 +24,9 @@ export default function TrackCard({
   selectionMode,
   selected,
 }: Props) {
-  const { pitch } = usePlayer();
+  const { pitchFor } = usePlayer();
   const ready = track.status === "ready";
-  const decisiveKey = transposeKey(track.musical_key, pitch);
+  const decisiveKey = transposeKey(track.musical_key, pitchFor(track.id));
   const failed = track.status === "failed";
   const processing = !ready && !failed;
   const lyricsWorking =
