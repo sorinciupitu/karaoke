@@ -203,7 +203,11 @@ def _run_deformer(
 
     size = _deformer_size(model_name)
     device = pick_device()
-    token = os.environ.get("HF_TOKEN")
+    # An empty HF_TOKEN (the default in docker-compose) would become the
+    # header "Authorization: Bearer " and huggingface_hub rejects it with
+    # "Illegal header value". Pass None instead so the stored HF login (if
+    # any) is used, or a clear 401 comes back when the weights are gated.
+    token = (os.environ.get("HF_TOKEN") or "").strip() or None
     cache_dir = os.path.join(models_dir, "deformer")
 
     base = os.path.splitext(os.path.basename(original_path))[0]
